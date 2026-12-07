@@ -1,5 +1,7 @@
 {{$NEXT}}
 
+  * Reject zero-length INTEGER/ENUMERATED on decode instead of returning 0 with an uninitialized-value warning
+
 0.37 -- Thu Nov 19 18:30:00 AST 2026
 
 Security Fixes
