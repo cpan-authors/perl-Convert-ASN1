@@ -410,8 +410,10 @@ sub _dec_real {
     }
 
     my $overhead = $estart - $_[5];   # 1 short-form, 2 long-form
+    # a long-form exponent length of 0 is invalid (X.690 8.5.7.4 d);
     # an exponent over 4 bytes would become a bigint and make pow() run unbounded
-    die "REAL decode error\n" if $expLen > 4 || $expLen > $_[6] - $overhead;
+    die "REAL decode error\n"
+      if $expLen < 1 || $expLen > 4 || $expLen > $_[6] - $overhead;
 
     _dec_integer(undef, undef, undef, $exp, $_[4],$estart,$expLen);
 

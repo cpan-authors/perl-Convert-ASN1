@@ -1,6 +1,7 @@
 {{$NEXT}}
 
   * Reject zero-length INTEGER/ENUMERATED on decode instead of returning 0 with an uninitialized-value warning
+  * Report a REAL with a zero-length long-form exponent as a REAL decode error instead of an INTEGER error
 
 0.37 -- Thu Nov 19 18:30:00 AST 2026
 
