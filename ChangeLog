@@ -2,6 +2,7 @@
 
   * Reject zero-length INTEGER/ENUMERATED on decode instead of returning 0 with an uninitialized-value warning
   * Report a REAL with a zero-length long-form exponent as a REAL decode error instead of an INTEGER error
+  * Reject BOOLEAN with a content length other than 1 on decode; a zero-length BOOLEAN used to take its value from the next element
 
 0.37 -- Thu Nov 19 18:30:00 AST 2026
 

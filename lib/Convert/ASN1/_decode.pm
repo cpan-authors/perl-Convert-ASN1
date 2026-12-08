@@ -288,6 +288,9 @@ sub _dec_boolean {
 # 0      1    2       3     4     5     6
 # $optn, $op, $stash, $var, $buf, $pos, $len
 
+  # X.690 8.2.1: exactly one content octet. A zero length used to read the
+  # next element's tag byte as the value.
+  die "BOOLEAN decode error (length $_[6])\n" if $_[6] != 1;
   $_[3] = unpack("C",substr($_[4],$_[5],1)) ? 1 : 0;
   1;
 }
