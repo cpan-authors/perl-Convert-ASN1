@@ -1,5 +1,5 @@
 #!/usr/bin/perl
-# Tests for _dec_real exponent bounds fix (F4).
+# Tests for _dec_real: exponent bounds (F4) and base/scale handling (issue #88).
 
 use strict;
 use warnings;
@@ -7,7 +7,7 @@ use lib 'lib';
 use Convert::ASN1;
 BEGIN { require './t/funcs.pl' }
 
-print "1..17\n";
+print "1..49\n";
 
 my ($asn, $ret);
 
@@ -46,8 +46,8 @@ btest 10, $ret->{r} == 1.0;
 btest 11, $ret = $asn->decode(make_real("\x83\x04\x00\x00\x00\x00\x01")) or warn $asn->error;
 btest 12, $ret && $ret->{r} == 1.0;
 
-# --- 13-15: an exponent longer than 4 bytes is rejected; decoding it as a
-# bigint would make pow() compute an enormous exact power ---
+# --- 13-15: an exponent longer than 4 bytes is rejected rather than
+# decoded as a bigint, which once led to computing an enormous exact power ---
 my $t = time;
 local $SIG{ALRM} = sub { die "timeout\n" };
 eval { alarm 10 };    # fail rather than hang if the check is lost
@@ -61,3 +61,61 @@ btest 15, time - $t < 2;
 # first = 0x83, expLen-byte = 0x00, mant = 0x01
 btest 16, !defined($asn->decode(make_real("\x83\x00\x01")));
 btest 17, ($asn->error || '') =~ /^REAL decode error/;
+
+# --- 18-29: base 8 and base 16 (X.690 8.5.7.2); value = M * 2**F * B**E ---
+# The mantissa normalisation must not be scaled by the base (issue #88).
+my @base = (
+  # content octets              expected
+  [ "\x90\x00\x01",             1      ],   # base 8,  E=0,  M=1
+  [ "\xa0\x00\x01",             1      ],   # base 16, E=0,  M=1
+  [ "\x90\x01\x01",             8      ],   # base 8,  E=1,  M=1
+  [ "\xa0\xff\x01",             0.0625 ],   # base 16, E=-1, M=1
+  [ "\x90\x00\x01\x00",         256    ],   # base 8,  E=0,  M=0x0100
+  [ "\xe0\x01\x03",             -48    ],   # base 16, E=1,  M=3, negative
+);
+my $test = 18;
+for my $t (@base) {
+  btest $test++, $ret = $asn->decode(make_real($t->[0])) or warn $asn->error;
+  ntest $test++, $t->[1], $ret ? $ret->{r} : 'undef';
+}
+
+# --- 30-33: scale factor F (bits 3-2) is a power of two whatever the base ---
+btest 30, $ret = $asn->decode(make_real("\x84\x00\x01")) or warn $asn->error;
+ntest 31, 2, $ret->{r};                     # base 2, F=1
+btest 32, $ret = $asn->decode(make_real("\x9c\x00\x01")) or warn $asn->error;
+ntest 33, 8, $ret->{r};                     # base 8, F=3
+
+# --- 34-35: base bits 11 are reserved and must be rejected ---
+# error() keeps the message from an earlier failure, so use a fresh object
+my $fresh = Convert::ASN1->new;
+$fresh->prepare('r REAL') or warn $fresh->error;
+btest 34, !defined($fresh->decode(make_real("\xb0\x00\x01")));
+btest 35, ($fresh->error || '') =~ /^REAL decode error/;
+
+# --- 36-37: a mantissa too long for a double on its own still decodes when
+# the exponent brings the value back into range: 2**1592 * 2**-1592 ---
+my $long = "\x81" . pack("n", -1592 & 0xffff) . "\x01" . ("\x00" x 199);
+btest 36, $ret = $asn->decode("\x09\x81" . chr(length $long) . $long) or warn $asn->error;
+ntest 37, 1, $ret ? $ret->{r} : 'undef';
+
+# --- 38-39: leading zero octets in the mantissa do not change the value,
+# however many there are ---
+$long = "\x80\x00" . ("\x00" x 200) . "\x01";
+btest 38, $ret = $asn->decode("\x09\x81" . chr(length $long) . $long) or warn $asn->error;
+ntest 39, 1, $ret ? $ret->{r} : 'undef';
+
+# --- 40-49: extreme 4-byte exponents saturate to Inf or 0; they must not wrap
+# when scaled by the base and passed to ldexp as a C int ---
+my $inf = 9**9**9;
+my @extreme = (
+  [ "\x83\x04\x7f\xff\xff\xff\x01", $inf  ],   # base 2,  largest E
+  [ "\xa3\x04\x7f\xff\xff\xff\x01", $inf  ],   # base 16, largest E
+  [ "\xe3\x04\x7f\xff\xff\xff\x01", -$inf ],   # base 16, largest E, negative
+  [ "\xa3\x04\x80\x00\x00\x00\xff", 0     ],   # base 16, smallest E
+  [ "\xa3\x04\x7f\xff\xff\xff\x00", 0     ],   # zero mantissa, largest E
+);
+$test = 40;
+for my $t (@extreme) {
+  btest $test++, $ret = $asn->decode(make_real($t->[0])) or warn $asn->error;
+  ntest $test++, $t->[1], $ret ? $ret->{r} : 'undef';
+}

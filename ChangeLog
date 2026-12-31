@@ -1,5 +1,12 @@
 {{$NEXT}}
 
+Bug Fixes
+
+  * Decode base-8 and base-16 binary REALs with the correct scaling; they were too large by a factor of 65536 (base 8) or 16777216 (base 16) per mantissa octet (GH #88, reported by xzsxhcs)
+  * Reject a binary REAL whose base bits are the reserved value 11 instead of decoding it as 0 (GH #88)
+  * Decode a binary REAL with a zero mantissa or many leading zero mantissa octets as its value instead of NaN
+  * Decode a REAL PLUS-INFINITY or MINUS-INFINITY when it is the first REAL handled in a process; it used to die with "Undefined subroutine &POSIX::HUGE_VAL"
+
 0.39 -- Tue Dec 15 21:14:48 AST 2026
 
   * Release 0.38 TRIAL Release as production build

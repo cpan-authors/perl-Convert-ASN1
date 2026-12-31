@@ -386,7 +386,7 @@ sub _dec_object_id {
 }
 
 
-my @_dec_real_base = (2,8,16);
+my @_dec_real_shift = (1,3,4);   # log2 of base 2, 8, 16
 
 sub _dec_real {
 # 0      1    2       3     4     5     6
@@ -414,24 +414,36 @@ sub _dec_real {
 
     my $overhead = $estart - $_[5];   # 1 short-form, 2 long-form
     # a long-form exponent length of 0 is invalid (X.690 8.5.7.4 d);
-    # an exponent over 4 bytes would become a bigint and make pow() run unbounded
+    # an exponent over 4 bytes would become a bigint, and is far out of range anyway
     die "REAL decode error\n"
       if $expLen < 1 || $expLen > 4 || $expLen > $_[6] - $overhead;
 
     _dec_integer(undef, undef, undef, $exp, $_[4],$estart,$expLen);
 
-    my $mant = 0.0;
-    for (reverse unpack("C*",substr($_[4],$estart+$expLen,$_[6]-$overhead-$expLen))) {
-      $exp +=8, $mant = (($mant+$_) / 256) ;
-    }
+    # bits 6-5 = 11 is reserved (X.690 8.5.7.2)
+    my $shift = $_dec_real_shift[($first >> 4) & 0x3]
+      or die "REAL decode error\n";
 
-    $mant *= 1 << (($first >> 2) & 0x3);
+    # value = M * 2**F * B**E; B is a power of two, so fold everything into
+    # one base-2 exponent and let ldexp do the scaling
+    $exp = $exp * $shift + (($first >> 2) & 0x3);
+
+    # leading zero octets add nothing, but enough of them would underflow $mant
+    (my $octets = substr($_[4],$estart+$expLen,$_[6]-$overhead-$expLen)) =~ s{^\0+}{};
+
+    my $mant = 0.0;
+    for (reverse unpack("C*",$octets)) {
+      $exp += 8, $mant = (($mant+$_) / 256);
+    }
     $mant = - $mant if $first & 0x40;
 
-    $_[3] = $mant * POSIX::pow($_dec_real_base[($first >> 4) & 0x3], $exp);
+    # ldexp takes a C int; anything this far out is already Inf or 0
+    $exp = $exp > 65536 ? 65536 : $exp < -65536 ? -65536 : $exp;
+    $_[3] = POSIX::ldexp($mant, $exp);
     return;
   }
   elsif($first & 0x40) {
+    require POSIX;   # not yet loaded unless a binary REAL came first
     $_[3] =   POSIX::HUGE_VAL(),return if $first == 0x40;
     $_[3] = - POSIX::HUGE_VAL(),return if $first == 0x41;
   }
